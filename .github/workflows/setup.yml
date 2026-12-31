@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: y114git/G3M
-          ref: c13493ca5e747f53679c32550a2c96474024d5b8
+          ref: 9c6ef08b605e0a2179abc8839648920440982c0f
           sparse-checkout: builds
           persist-credentials: false
       - uses: actions/download-artifact@v8
