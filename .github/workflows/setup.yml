@@ -1,0 +1,64 @@
+name: Build G3M 3.4.9 Setup
+on:
+  push:
+    branches: [build/g3m-3.4.9]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, arch: x86_64, target: x64compatible}
+          - {runner: windows-11-arm, arch: arm64, target: arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: y114git/G3M
+          ref: 9c6ef08b605e0a2179abc8839648920440982c0f
+          sparse-checkout: builds
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          repository: y114git/G3M
+          run-id: 53041580239
+          github-token: ${{ github.token }}
+          name: G3M-Windows-${{ matrix.arch }}-3.4.9.zip
+      - name: Build and verify the upgrade from 3.4.8
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arch = $env:ARCH
+          $base = "G3M-Windows-$arch"
+          Expand-Archive "$base-3.4.9.zip" dist
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            Invoke-WebRequest https://files.jrsoftware.org/is/6/innosetup-6.7.4.exe -OutFile inno.exe
+            if ((Get-FileHash inno.exe).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Unexpected compiler' }
+            if ((Start-Process .\inno.exe '/VERYSILENT /NORESTART /ALLUSERS' -Wait -PassThru).ExitCode) { throw 'Compiler installation failed' }
+          }
+          & $compiler "/DAppArchitecture=$env:TARGET" "/DAppArchitectureName=$arch" builds/G3MWindowsInstaller.iss
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          Invoke-WebRequest "https://github.com/y114git/G3M/releases/download/3.4.8/$base-Setup-3.4.8.zip" -OutFile previous.zip
+          Expand-Archive previous.zip previous
+          $destination = "$env:RUNNER_TEMP\G3M"
+          $setup = "Output/G3M_setup_3.4.9_$arch.exe"
+          foreach ($file in (Get-ChildItem previous -Filter *.exe -Recurse -File).FullName, $setup) {
+            $process = Start-Process $file "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$destination`"" -PassThru -Wait
+            if ($process.ExitCode -or !(Test-Path "$destination/G3M.exe")) { throw "Installation failed for $file" }
+          }
+          if ((Get-FileHash "$destination/G3M.exe").Hash -ne (Get-FileHash dist/G3M.exe).Hash) { throw 'Installed executable differs' }
+          Compress-Archive $setup "$base-Setup-3.4.9.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: G3M-Windows-${{ matrix.arch }}-Setup-3.4.9.zip
+          path: G3M-Windows-${{ matrix.arch }}-Setup-3.4.9.zip
+          if-no-files-found: error
